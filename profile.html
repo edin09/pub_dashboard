@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="bs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PREVODILAC_OS - Moj Profil</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #F9FAFB; }
+        ::-webkit-scrollbar-thumb { background: #E5E7EB; border-radius: 0px; }
+        ::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+
+        /* Toggle prekidač */
+        .toggle-switch { width: 38px; height: 22px; background: #E5E7EB; position: relative; cursor: pointer; transition: background-color 0.2s ease; flex-shrink: 0; }
+        .toggle-switch::after {
+            content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+            background: #fff; transition: transform 0.2s ease; box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+        }
+        .toggle-switch.active { background: #000; }
+        .toggle-switch.active::after { transform: translateX(16px); }
+
+        @keyframes fadeInUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-in { animation: fadeInUp 0.25s ease-out; }
+
+        @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        #save-toast.show { display: flex; animation: toastIn 0.25s ease-out; }
+    </style>
+</head>
+<body class="bg-white text-gray-900 antialiased font-sans">
+
+    <div class="flex h-screen overflow-hidden bg-white">
+
+        <aside id="sidebar" class="w-64 flex flex-col border-r border-gray-200 bg-gray-100 fixed left-0 top-0 h-screen z-20 transition-all duration-300">
+            <div class="h-16 flex items-center px-5 border-b border-gray-200 bg-gray-100 overflow-hidden relative shrink-0">
+                <span id="logo-text" class="font-bold tracking-widest text-sm text-gray-900 whitespace-nowrap transition-all duration-300 origin-left">PREVODILAC_OS</span>
+                <button id="sidebar-toggle" class="absolute right-4 w-8 h-8 flex items-center justify-center bg-white border border-gray-200 text-gray-500 hover:text-black hover:border-black hover:bg-gray-50 hover:-translate-y-0.5 hover:shadow-md transition-all duration-300 ease-out rounded-none focus:outline-none group">
+                    <svg id="icon-close" class="w-4 h-4 transition-transform duration-300 group-hover:scale-110" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="0" ry="0"></rect><path d="M9 3v18"></path><path d="m16 15-3-3 3-3"></path></svg>
+                    <svg id="icon-open" class="w-4 h-4 transition-transform duration-300 hidden group-hover:scale-110" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="0" ry="0"></rect><path d="M9 3v18"></path><path d="m14 9 3 3-3 3"></path></svg>
+                </button>
+            </div>
+
+            <nav class="flex-1 overflow-y-auto py-6 space-y-1 overflow-x-hidden">
+                <a href="index.html" class="flex items-center px-5 py-3 text-sm text-gray-600 hover:text-black hover:bg-gray-200 border-y border-transparent transition-colors group">
+                    <svg class="w-5 h-5 flex-shrink-0 text-gray-400 group-hover:text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">Početna</span>
+                </a>
+
+                <a href="files.html" class="flex items-center px-5 py-3 text-sm text-gray-600 hover:text-black hover:bg-gray-200 border-y border-transparent transition-colors group">
+                    <svg class="w-5 h-5 flex-shrink-0 text-gray-400 group-hover:text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">Fajlovi</span>
+                </a>
+
+                <a href="calendar.html" class="flex items-center px-5 py-3 text-sm text-gray-600 hover:text-black hover:bg-gray-200 border-y border-transparent transition-colors group">
+                    <svg class="w-5 h-5 flex-shrink-0 text-gray-400 group-hover:text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">Kalendar</span>
+                </a>
+
+                <a href="ai-assistant.html" class="flex items-center px-5 py-3 text-sm text-gray-600 hover:text-black hover:bg-gray-200 border-y border-transparent transition-colors group">
+                    <svg class="w-5 h-5 flex-shrink-0 text-gray-400 group-hover:text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">AI Asistent</span>
+                </a>
+
+                <a href="stats.html" class="flex items-center px-5 py-3 text-sm text-gray-600 hover:text-black hover:bg-gray-200 border-y border-transparent transition-colors group">
+                    <svg class="w-5 h-5 flex-shrink-0 text-gray-400 group-hover:text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">Statistika</span>
+                </a>
+                <a href="fakture.html" class="flex items-center px-5 py-3 text-sm text-gray-600 hover:text-black hover:bg-gray-200 border-y border-transparent transition-colors group">
+                    <svg class="w-5 h-5 flex-shrink-0 text-gray-400 group-hover:text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l2 2 4-4m3-10H6a2 2 0 00-2 2v18l3-2 3 2 3-2 3 2 3-2V4a2 2 0 00-2-2z"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">Fakture</span>
+                </a>
+            </nav>
+
+            <div class="border-t border-gray-200 p-4 space-y-1 bg-gray-100 overflow-x-hidden">
+                <a href="profile.html" class="flex items-center px-1 py-2.5 text-sm text-black font-bold hover:bg-gray-200 transition-colors group rounded-none">
+                    <svg class="w-5 h-5 flex-shrink-0 mx-0 text-black transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                    <span class="sidebar-text ml-3 whitespace-nowrap transition-all duration-300 origin-left">Moj Profil</span>
+                </a>
+            </div>
+        </aside>
+
+        <main id="main-content" class="flex-1 flex flex-col pl-64 relative overflow-y-auto bg-white transition-all duration-300 z-10">
+            <div class="p-8 max-w-5xl mx-auto w-full flex-1">
+
+                <div class="flex items-start justify-between mb-8">
+                    <div>
+                        <h1 class="text-3xl font-bold tracking-tight text-gray-900">Moj Profil</h1>
+                        <p class="text-sm text-gray-500 mt-1">Upravljajte ličnim podacima, podacima agencije i sigurnošću naloga.</p>
+                    </div>
+                    <button id="save-all-btn" class="flex items-center px-4 py-2 text-sm font-medium bg-black text-white hover:bg-gray-800 transition-colors rounded-none shrink-0">
+                        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+                        Sačuvaj promjene
+                    </button>
+                </div>
+
+                <!-- IDENTITY KARTICA -->
+                <div class="border border-gray-200 bg-white p-6 mb-8 flex flex-col sm:flex-row items-start sm:items-center gap-6">
+                    <div class="relative shrink-0 group">
+                        <div id="avatar-circle" class="w-24 h-24 bg-black text-white flex items-center justify-center text-2xl font-bold tracking-wide overflow-hidden">
+                            <span id="avatar-initials">EB</span>
+                            <img id="avatar-img" class="w-full h-full object-cover hidden" alt="Profilna slika">
+                        </div>
+                        <button id="avatar-upload-btn" title="Promijeni sliku" class="absolute -bottom-1.5 -right-1.5 w-8 h-8 flex items-center justify-center bg-white border border-gray-300 text-gray-600 hover:text-black hover:border-black transition-colors shadow-sm">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        </button>
+                        <input type="file" id="avatar-input" accept="image/*" class="hidden">
+                    </div>
+
+                    <div class="flex-1 min-w-0">
+                        <h2 id="display-name" class="text-xl font-bold text-gray-900">Ensar Beširević</h2>
+                        <p id="display-role" class="text-sm text-gray-500 mt-0.5">Sudski tumač za njemački jezik &middot; Prevodilački ured Beširević</p>
+                        <div class="flex items-center flex-wrap gap-2 mt-3">
+                            <span class="text-xs bg-gray-100 text-gray-600 px-2.5 py-1 uppercase tracking-wider font-semibold rounded-none">Bihać, BiH</span>
+                            <span class="text-xs bg-gray-100 text-gray-600 px-2.5 py-1 uppercase tracking-wider font-semibold rounded-none">Član od 2023.</span>
+                            <span class="text-xs bg-green-50 text-green-700 px-2.5 py-1 uppercase tracking-wider font-semibold rounded-none flex items-center">
+                                <span class="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5"></span>Aktivan nalog
+                            </span>
+                        </div>
+                    </div>
+
+                    <button id="remove-avatar-btn" class="hidden text-xs text-gray-400 hover:text-red-500 transition-colors shrink-0 self-start">Ukloni sliku</button>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+                    <!-- LIČNE INFORMACIJE -->
+                    <div class="border border-gray-200 p-6 bg-white rounded-none">
+                        <h3 class="font-bold text-gray-900 tracking-tight mb-1">Lične informacije</h3>
+                        <p class="text-xs text-gray-400 mb-6">Ovi podaci se prikazuju na fakturama i dokumentima.</p>
+
+                        <div class="space-y-4">
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Ime</label>
+                                    <input type="text" id="input-first-name" value="Ensar" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                                </div>
+                                <div>
+                                    <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Prezime</label>
+                                    <input type="text" id="input-last-name" value="Beširević" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Email adresa</label>
+                                <input type="email" id="input-email" value="ensar@besirevicprijevodi.com" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                            </div>
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Telefon</label>
+                                <input type="tel" id="input-phone" value="+387 61 234 567" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                            </div>
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Radna uloga / titula</label>
+                                <input type="text" id="input-role" value="Sudski tumač za njemački jezik" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PODACI O AGENCIJI -->
+                    <div class="border border-gray-200 p-6 bg-white rounded-none">
+                        <h3 class="font-bold text-gray-900 tracking-tight mb-1">Podaci o agenciji</h3>
+                        <p class="text-xs text-gray-400 mb-6">Koristi se za fakturisanje i službenu prepisku.</p>
+
+                        <div class="space-y-4">
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Naziv agencije</label>
+                                <input type="text" id="input-agency" value="Prevodilački ured Beširević" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                            </div>
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Adresa</label>
+                                <input type="text" id="input-address" value="Bosanska ulica bb, 77000 Bihać" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">ID broj</label>
+                                    <input type="text" id="input-id-broj" value="4263XXXXXXX" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                                </div>
+                                <div>
+                                    <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">PDV broj</label>
+                                    <input type="text" id="input-pdv-broj" value="—" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Jezici prevođenja</label>
+                                <input type="text" id="input-languages" value="Njemački ↔ Bosanski/Hrvatski/Srpski" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SIGURNOST -->
+                    <div class="border border-gray-200 p-6 bg-white rounded-none">
+                        <h3 class="font-bold text-gray-900 tracking-tight mb-1">Sigurnost</h3>
+                        <p class="text-xs text-gray-400 mb-6">Redovno mijenjajte lozinku radi zaštite naloga.</p>
+
+                        <div class="space-y-4">
+                            <div>
+                                <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Trenutna lozinka</label>
+                                <div class="relative">
+                                    <input type="password" id="input-current-password" placeholder="••••••••" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 pr-10 text-sm rounded-none outline-none">
+                                    <button type="button" data-target="input-current-password" class="toggle-pw-btn absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black transition-colors">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Nova lozinka</label>
+                                    <input type="password" id="input-new-password" placeholder="••••••••" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                                </div>
+                                <div>
+                                    <label class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 block">Potvrdi lozinku</label>
+                                    <input type="password" id="input-confirm-password" placeholder="••••••••" class="w-full border border-gray-300 focus:border-black focus:ring-0 p-2.5 text-sm rounded-none outline-none">
+                                </div>
+                            </div>
+                            <p id="password-mismatch-msg" class="hidden text-xs text-red-500">Lozinke se ne podudaraju.</p>
+                            <button id="change-password-btn" class="w-full px-4 py-2.5 text-sm font-medium bg-white text-gray-700 border border-gray-300 hover:border-black hover:text-black transition-colors rounded-none">
+                                Ažuriraj lozinku
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- NOTIFIKACIJE -->
+                    <div class="border border-gray-200 p-6 bg-white rounded-none">
+                        <h3 class="font-bold text-gray-900 tracking-tight mb-1">Notifikacije</h3>
+                        <p class="text-xs text-gray-400 mb-6">Odaberite kada želite da vas obavijestimo.</p>
+
+                        <div class="space-y-1">
+                            <label class="flex items-center justify-between py-3 border-b border-gray-100 cursor-pointer">
+                                <div class="pr-4">
+                                    <span class="text-sm font-medium text-gray-900 block">Podsjetnici za rokove</span>
+                                    <span class="text-xs text-gray-400 block mt-0.5">Obavijesti prije isteka roka za predaju prevoda</span>
+                                </div>
+                                <div class="toggle-switch active" data-pref="notif-deadlines"></div>
+                            </label>
+                            <label class="flex items-center justify-between py-3 border-b border-gray-100 cursor-pointer">
+                                <div class="pr-4">
+                                    <span class="text-sm font-medium text-gray-900 block">Novi zahtjevi klijenata</span>
+                                    <span class="text-xs text-gray-400 block mt-0.5">Email kada stigne novi upit</span>
+                                </div>
+                                <div class="toggle-switch active" data-pref="notif-clients"></div>
+                            </label>
+                            <label class="flex items-center justify-between py-3 border-b border-gray-100 cursor-pointer">
+                                <div class="pr-4">
+                                    <span class="text-sm font-medium text-gray-900 block">AI Asistent odgovori</span>
+                                    <span class="text-xs text-gray-400 block mt-0.5">Obavijesti kad AI završi obradu dokumenta</span>
+                                </div>
+                                <div class="toggle-switch" data-pref="notif-ai"></div>
+                            </label>
+                            <label class="flex items-center justify-between py-3 cursor-pointer">
+                                <div class="pr-4">
+                                    <span class="text-sm font-medium text-gray-900 block">Newsletter i novosti</span>
+                                    <span class="text-xs text-gray-400 block mt-0.5">Povremene informacije o novim funkcijama</span>
+                                </div>
+                                <div class="toggle-switch" data-pref="notif-news"></div>
+                            </label>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- OPASNA ZONA -->
+                <div class="border border-red-200 bg-red-50/40 p-6 mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h3 class="font-bold text-gray-900 tracking-tight">Obriši nalog</h3>
+                        <p class="text-xs text-gray-500 mt-1">Trajno brisanje naloga i svih povezanih podataka. Ova akcija se ne može poništiti.</p>
+                    </div>
+                    <button id="delete-account-btn" class="px-4 py-2 text-sm font-medium bg-white text-red-600 border border-red-300 hover:bg-red-600 hover:text-white hover:border-red-600 transition-colors rounded-none shrink-0">
+                        Obriši nalog
+                    </button>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- TOAST OBAVIJEST O SPAŠENOM STANJU -->
+    <div id="save-toast" class="hidden fixed bottom-6 right-6 items-center bg-black text-white text-sm px-4 py-3 shadow-xl z-50">
+        <svg class="w-4 h-4 mr-2.5 text-green-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+        Promjene su sačuvane.
+    </div>
+
+    <script src="js/main.js"></script>
+    <script src="js/profile.js"></script>
+</body>
+</html>
