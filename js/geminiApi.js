@@ -85,7 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
         grok:   { label: 'Grok', color: 'bg-gray-900' }
     };
 
-    window.__selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'claude';
+    window.__selectedModel = localStorage.getItem(MODEL_STORAGE_KEY) || 'gemini';
 
     function applyModelToUI(key) {
         const model = models[key];
@@ -453,6 +453,9 @@ document.addEventListener('DOMContentLoaded', () => {
         let convo = getActiveConversation();
         if (!convo) { convo = createConversation(); activeConversationId = convo.id; }
 
+        const priorMessages = convo.messages.slice(); // historija PRIJE ove poruke (kontekst za Gemini)
+        const attachmentsForRequest = pendingAttachments.slice(); // File objekti za slanje na API
+
         const attachmentsMeta = pendingAttachments.map(a => ({
             name: a.name, ext: a.ext, isImage: a.isImage, previewUrl: a.previewUrl
         }));
@@ -478,12 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
         typingIndicator.classList.add('flex');
         scrollToBottom();
 
-        // ---------------------------------------------------------
-        // OVDJE IDE STVARNI POZIV NA AI API (Claude / GPT / Gemini / Grok).
-        // Odabrani model je dostupan u window.__selectedModel.
-        // Zamijeni funkciju ispod pravim fetch pozivom kada API bude spojen.
-        // ---------------------------------------------------------
-        window.__requestAIResponse(text, (replyText) => {
+        window.__requestAIResponse(text, attachmentsForRequest, priorMessages, (replyText) => {
             typingIndicator.classList.add('hidden');
             typingIndicator.classList.remove('flex');
             renderAssistantMessage(replyText);
@@ -493,11 +491,67 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    window.__requestAIResponse = function (text, onDone) {
-        setTimeout(() => {
-            const modelLabel = models[window.__selectedModel] ? models[window.__selectedModel].label : 'AI';
-            onDone(`Ovo je prikaz izgleda odgovora (${modelLabel}) — model još nije povezan. Kada spojiš API, stvarni odgovor će se ispisati ovdje na isti način.`);
-        }, 900);
+    /* =========================================
+       9b. STVARNI POZIV NA GEMINI API (preko backenda)
+       -----------------------------------------
+       Ostali modeli (Claude/GPT/Grok) nemaju još backend
+       proxy, pa i dalje prikazuju simulirani odgovor dok se
+       ne dodaju analogne rute (npr. routes/ai.js -> /claude).
+    ========================================= */
+    const AI_API_BASE = (window.PREVODILAC_API_BASE || 'http://localhost:3000') + '/api/ai';
+
+    function fileToBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                // reader.result je "data:<mime>;base64,<data>" — uzimamo dio poslije zareza
+                const base64 = String(reader.result).split(',')[1] || '';
+                resolve({ mimeType: file.type || 'application/octet-stream', data: base64 });
+            };
+            reader.onerror = () => reject(new Error('Greška pri čitanju fajla: ' + file.name));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function buildGeminiHistory(messages) {
+        return messages
+            .filter(m => m.text && m.text.trim())
+            .map(m => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: m.text }]
+            }));
+    }
+
+    window.__requestAIResponse = async function (text, attachmentsForRequest, priorMessages, onDone) {
+        if (window.__selectedModel !== 'gemini') {
+            setTimeout(() => {
+                const modelLabel = models[window.__selectedModel] ? models[window.__selectedModel].label : 'AI';
+                onDone(`Ovo je prikaz izgleda odgovora (${modelLabel}) — model još nije povezan. Trenutno je stvarno spojen samo Gemini.`);
+            }, 900);
+            return;
+        }
+
+        try {
+            const attachments = await Promise.all(attachmentsForRequest.map(a => fileToBase64(a.file)));
+            const history = buildGeminiHistory(priorMessages);
+
+            const res = await fetch(AI_API_BASE + '/gemini', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: text, history, attachments })
+            });
+
+            let data = null;
+            try { data = await res.json(); } catch (e) { /* npr. prazan odgovor */ }
+
+            if (!res.ok || !data || data.success === false) {
+                throw new Error((data && data.message) || `HTTP ${res.status}`);
+            }
+
+            onDone(data.reply);
+        } catch (err) {
+            onDone('⚠️ Greška prilikom poziva Gemini API-ja: ' + err.message);
+        }
     };
 
     sendBtn.addEventListener('click', sendMessage);

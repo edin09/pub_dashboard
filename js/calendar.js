@@ -3,7 +3,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /* =========================================
        0. KONSTANTE I STANJE
     ========================================= */
-    const monthNames = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'Avgust', 'Septembar', 'Oktobar', 'Novembar', 'Decembar'];
+    const monthNames = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'August', 'Septembar', 'Oktobar', 'Novembar', 'Decembar'];
     const dayFullNames = ['Nedjelja', 'Ponedjeljak', 'Utorak', 'Srijeda', 'Četvrtak', 'Petak', 'Subota'];
 
     const categoryStyles = {
@@ -18,34 +18,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let selectedDateKey = null;
 
+    // Podaci se inicijalno prazne, a onda ih vučemo sa servera
     let events = {};
-    try {
-        events = JSON.parse(localStorage.getItem('calendarEvents')) || {};
-    } catch (e) {
-        events = {};
+
+    // Asinhrona funkcija za povlačenje obaveza sa tvog Node.js servera
+    async function loadEventsFromServer() {
+        try {
+            const response = await fetch('http://localhost:3000/api/events');
+            events = await response.json();
+            renderCalendar(); // Iscrtaj kalendar tek kada podaci stignu sa servera
+        } catch (error) {
+            console.error("Greška pri dohvatanju obaveza sa servera:", error);
+        }
     }
 
-    // Ubaci par demo obaveza samo prilikom prvog pokretanja (prazan localStorage)
-    if (Object.keys(events).length === 0) {
-        const today = new Date();
-        const todayKey = formatDateKey(today);
-        const inThreeDays = new Date(today);
-        inThreeDays.setDate(today.getDate() + 3);
-        const nextWeek = new Date(today);
-        nextWeek.setDate(today.getDate() + 7);
+    // Pozivamo funkciju čim se skripta učita
+    loadEventsFromServer();
 
-        events[todayKey] = [
-            { id: 'seed-1', title: 'Isporuka prevoda ugovora', time: '14:00', category: 'rok', note: 'Klijent: N.N. Logistika' },
-            { id: 'seed-2', title: 'Notarska ovjera dokumenata', time: '16:30', category: 'sastanak', note: 'Sudski tumač' }
-        ];
-        events[formatDateKey(inThreeDays)] = [
-            { id: 'seed-3', title: 'Prevod tehničke dokumentacije', time: '10:00', category: 'prevod', note: 'Njemački → BHS' }
-        ];
-        events[formatDateKey(nextWeek)] = [
-            { id: 'seed-4', title: 'Sastanak sa novim klijentom', time: '11:30', category: 'sastanak', note: '' }
-        ];
-        saveEvents();
-    }
 
     /* =========================================
        1. POMOĆNE FUNKCIJE ZA DATUME
@@ -61,8 +50,26 @@ document.addEventListener('DOMContentLoaded', () => {
         return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     }
 
-    function saveEvents() {
-        localStorage.setItem('calendarEvents', JSON.stringify(events));
+    // Šalje novu obavezu na Node.js server
+    async function saveEventToServer(dateKey, newEvent) {
+        try {
+            const response = await fetch('http://localhost:3000/api/events', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ dateKey, event: newEvent })
+            });
+            
+            const data = await response.json();
+            if (data.success) {
+                events = data.events; // Osvježi lokalnu listu sa onim što je server vratio
+                renderCalendar();
+                renderEventList();
+            }
+        } catch (error) {
+            console.error("Greška pri čuvanju obaveze na serveru:", error);
+        }
     }
 
     /* =========================================
@@ -245,7 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    window.saveEvent = () => {
+    window.saveEvent = async () => {
         const title = inputTitle.value.trim();
         if (!title) {
             inputTitle.classList.add('border-red-400');
@@ -262,9 +269,8 @@ document.addEventListener('DOMContentLoaded', () => {
             note: inputNote.value.trim()
         };
 
-        if (!events[selectedDateKey]) events[selectedDateKey] = [];
-        events[selectedDateKey].push(newEvent);
-        saveEvents();
+        // Pozivamo funkciju za čuvanje na serveru
+        await saveEventToServer(selectedDateKey, newEvent);
 
         renderEventList();
         renderCalendar();
@@ -274,11 +280,23 @@ document.addEventListener('DOMContentLoaded', () => {
         inputTitle.focus();
     };
 
-    function deleteEvent(id) {
+    async function deleteEvent(id) {
         if (!events[selectedDateKey]) return;
+        
         events[selectedDateKey] = events[selectedDateKey].filter(ev => ev.id !== id);
         if (events[selectedDateKey].length === 0) delete events[selectedDateKey];
-        saveEvents();
+
+        // Šaljemo ažuriranu listu na server
+        try {
+            await fetch('http://localhost:3000/api/events', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dateKey: selectedDateKey, updatedEvents: events[selectedDateKey] || [] })
+            });
+        } catch (error) {
+            console.error("Greška pri brisanju sa servera:", error);
+        }
+
         renderEventList();
         renderCalendar();
     }

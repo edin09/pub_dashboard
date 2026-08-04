@@ -1,119 +1,146 @@
 document.addEventListener('DOMContentLoaded', () => {
 
-    // Ključ pod kojim ćemo čuvati profil u localStorage-u
-    const STORAGE_KEY = 'prevodilac_os_profile';
+    /* =========================================
+       0. BACKEND KONEKCIJA
+    ========================================= */
+    const API_BASE = (window.PREVODILAC_API_BASE || 'http://localhost:3000') + '/api/profile';
 
-    // Podrazumijevani (mock) podaci u slučaju da je aplikacija tek pokrenuta
-    const defaultData = {
-        firstName: 'Amra',
-        lastName: 'Krupa',
-        email: 'info@prevodilac.ba',
-        phone: '+387 61 123 456',
-        company: 'Prevodilac OS',
-        bio: 'Sudski tumač i prevodilac za njemački i engleski jezik.',
-        settings: {
-            'toggle-email': true,
-            'toggle-autosave': false,
-            'toggle-darkmode': false
+    async function apiRequest(path, options = {}) {
+        let res;
+        try {
+            res = await fetch(API_BASE + path, options);
+        } catch (networkErr) {
+            throw new Error('Server nije dostupan (' + API_BASE + '). Provjeri da li je backend pokrenut.');
         }
-    };
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* npr. prazan odgovor */ }
+        if (!res.ok || (data && data.success === false)) {
+            throw new Error((data && data.message) || `HTTP ${res.status}`);
+        }
+        return data;
+    }
 
-    // Selektori za tekstualna polja (Prilagodi ID-jeve ako se razlikuju u html-u)
+    /* =========================================
+       1. ELEMENTI
+    ========================================= */
     const inputs = {
-        firstName: document.getElementById('input-first-name') || document.getElementById('first-name'),
-        lastName: document.getElementById('input-last-name') || document.getElementById('last-name'),
-        email: document.getElementById('input-email') || document.getElementById('email'),
-        phone: document.getElementById('input-phone') || document.getElementById('phone'),
-        company: document.getElementById('input-company') || document.getElementById('company'),
-        bio: document.getElementById('input-bio') || document.getElementById('bio')
+        firstName: document.getElementById('input-first-name'),
+        lastName: document.getElementById('input-last-name'),
+        email: document.getElementById('input-email'),
+        phone: document.getElementById('input-phone'),
+        role: document.getElementById('input-role'),
+        agency: document.getElementById('input-agency'),
+        address: document.getElementById('input-address'),
+        idBroj: document.getElementById('input-id-broj'),
+        pdvBroj: document.getElementById('input-pdv-broj'),
+        languages: document.getElementById('input-languages')
     };
 
-    // Ostali UI elementi
-    const toggleSwitches = document.querySelectorAll('.toggle-switch');
-    const saveProfileBtn = document.getElementById('save-profile-btn');
+    const saveAllBtn = document.getElementById('save-all-btn');
     const saveToast = document.getElementById('save-toast');
     const deleteAccountBtn = document.getElementById('delete-account-btn');
 
+    const displayName = document.getElementById('display-name');
+    const displayRole = document.getElementById('display-role');
+
+    const avatarInitials = document.getElementById('avatar-initials');
+    const avatarImg = document.getElementById('avatar-img');
+    const avatarUploadBtn = document.getElementById('avatar-upload-btn');
+    const avatarInput = document.getElementById('avatar-input');
+    const removeAvatarBtn = document.getElementById('remove-avatar-btn');
+
+    const toggleSwitches = document.querySelectorAll('.toggle-switch[data-pref]');
+
+    const currentPwInput = document.getElementById('input-current-password');
+    const newPwInput = document.getElementById('input-new-password');
+    const confirmPwInput = document.getElementById('input-confirm-password');
+    const pwMismatchMsg = document.getElementById('password-mismatch-msg');
+    const changePasswordBtn = document.getElementById('change-password-btn');
+
     /* =========================================
-       1. INICIJALNO UCITAVANJE PODATAKA
+       2. PRIKAZ PROFILA
     ========================================= */
-    function getProfileData() {
-        const data = localStorage.getItem(STORAGE_KEY);
-        if (!data) {
-            // Ako baza ne postoji, kreiramo je sa početnim demo podacima
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(defaultData));
-            return defaultData;
-        }
-        return JSON.parse(data);
+    function initials(first, last) {
+        const a = (first || '').trim()[0] || '';
+        const b = (last || '').trim()[0] || '';
+        return (a + b).toUpperCase() || '—';
     }
 
-    function populateForm() {
-        const data = getProfileData();
+    function populateForm(profile) {
+        Object.keys(inputs).forEach(key => {
+            if (inputs[key] && profile[key] !== undefined && profile[key] !== null) {
+                inputs[key].value = profile[key];
+            }
+        });
 
-        // Popunjavanje input polja
-        if (inputs.firstName && data.firstName) inputs.firstName.value = data.firstName;
-        if (inputs.lastName && data.lastName) inputs.lastName.value = data.lastName;
-        if (inputs.email && data.email) inputs.email.value = data.email;
-        if (inputs.phone && data.phone) inputs.phone.value = data.phone;
-        if (inputs.company && data.company) inputs.company.value = data.company;
-        if (inputs.bio && data.bio) inputs.bio.value = data.bio;
+        if (displayName) displayName.textContent = `${profile.firstName || ''} ${profile.lastName || ''}`.trim();
+        if (displayRole) displayRole.textContent = `${profile.role || ''} · ${profile.agency || ''}`;
 
-        // Popunjavanje toggle prekidača
+        if (profile.avatarDataUrl) {
+            avatarImg.src = profile.avatarDataUrl;
+            avatarImg.classList.remove('hidden');
+            avatarInitials.classList.add('hidden');
+            removeAvatarBtn.classList.remove('hidden');
+        } else {
+            avatarImg.classList.add('hidden');
+            avatarImg.removeAttribute('src');
+            avatarInitials.textContent = initials(profile.firstName, profile.lastName);
+            avatarInitials.classList.remove('hidden');
+            removeAvatarBtn.classList.add('hidden');
+        }
+
         toggleSwitches.forEach(btn => {
-            const toggleId = btn.id;
-            if (toggleId && data.settings && data.settings[toggleId] !== undefined) {
-                if (data.settings[toggleId]) {
-                    btn.classList.add('active');
-                } else {
-                    btn.classList.remove('active');
-                }
+            const key = btn.dataset.pref;
+            const active = !!(profile.notifications && profile.notifications[key]);
+            btn.classList.toggle('active', active);
+        });
+    }
+
+    async function loadProfile() {
+        try {
+            const data = await apiRequest('/');
+            populateForm(data.profile);
+        } catch (err) {
+            alert('Ne mogu učitati profil: ' + err.message);
+        }
+    }
+
+    /* =========================================
+       3. SNIMANJE (LIČNI + AGENCIJA PODACI + NOTIFIKACIJE)
+    ========================================= */
+    if (saveAllBtn) {
+        saveAllBtn.addEventListener('click', async (e) => {
+            e.preventDefault();
+
+            const payload = {};
+            Object.keys(inputs).forEach(key => {
+                if (inputs[key]) payload[key] = inputs[key].value.trim();
+            });
+
+            const notifications = {};
+            toggleSwitches.forEach(btn => {
+                notifications[btn.dataset.pref] = btn.classList.contains('active');
+            });
+            payload.notifications = notifications;
+
+            try {
+                const data = await apiRequest('/', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                populateForm(data.profile);
+                showToastNotification();
+            } catch (err) {
+                alert('Greška prilikom snimanja: ' + err.message);
             }
         });
     }
 
-    /* =========================================
-       2. EDIT I SPAŠAVANJE (MOCK BACKEND UPDATE)
-    ========================================= */
-    if (saveProfileBtn) {
-        saveProfileBtn.addEventListener('click', (e) => {
-            e.preventDefault(); // Sprečava reload stranice kod form submission-a
-
-            // Skupljanje stanja svih toggle prekidača
-            const currentSettings = {};
-            toggleSwitches.forEach(btn => {
-                if (btn.id) {
-                    currentSettings[btn.id] = btn.classList.contains('active');
-                }
-            });
-
-            // Kreiranje objekta sa novim vrijednostima iz formi
-            const updatedData = {
-                firstName: inputs.firstName ? inputs.firstName.value.trim() : '',
-                lastName: inputs.lastName ? inputs.lastName.value.trim() : '',
-                email: inputs.email ? inputs.email.value.trim() : '',
-                phone: inputs.phone ? inputs.phone.value.trim() : '',
-                company: inputs.company ? inputs.company.value.trim() : '',
-                bio: inputs.bio ? inputs.bio.value.trim() : '',
-                settings: currentSettings
-            };
-
-            // Upisivanje u lokalnu bazu podataka
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedData));
-
-            // Pokretanje pop-up obavještenja
-            showToastNotification();
-        });
-    }
-
-    // Prikazivanje i sakrivanje ugrađenog toast-a
     function showToastNotification() {
         if (!saveToast) return;
-
-        // Zamjena 'hidden' klase sa 'flex' radi Tailwind rasporeda ikone i teksta
         saveToast.classList.remove('hidden');
         saveToast.classList.add('flex');
-
-        // Automatsko zatvaranje nakon 3 sekunde
         setTimeout(() => {
             saveToast.classList.remove('flex');
             saveToast.classList.add('hidden');
@@ -121,102 +148,126 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* =========================================
-       3. BRISANJE PROFILA (MOCK DELETE DATA)
+       4. TOGGLE PREKIDAČI (notifikacije)
     ========================================= */
-    if (deleteAccountBtn) {
-        deleteAccountBtn.addEventListener('click', (e) => {
-            e.preventDefault();
+    toggleSwitches.forEach(btn => {
+        btn.addEventListener('click', () => btn.classList.toggle('active'));
+    });
 
-            const confirmDelete = confirm('Da li ste sigurni da želite trajno obrisati profil? Svi lokalni podaci biće obrisani, a postavke vraćene na fabričke.');
+    /* =========================================
+       5. AVATAR (UPLOAD / UKLANJANJE)
+    ========================================= */
+    if (avatarUploadBtn && avatarInput) {
+        avatarUploadBtn.addEventListener('click', () => avatarInput.click());
 
-            if (confirmDelete) {
-                // Brisanje specifičnog ključa profila
-                localStorage.removeItem(STORAGE_KEY);
+        avatarInput.addEventListener('change', function () {
+            const file = this.files[0];
+            this.value = '';
+            if (!file) return;
 
-                // Opcionalno: Ako želiš očistiti i ostale fajlove/kalendar, otkomentariši liniju ispod:
-                // localStorage.clear();
+            const reader = new FileReader();
+            reader.onload = async () => {
+                try {
+                    const data = await apiRequest('/avatar', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ dataUrl: reader.result })
+                    });
+                    populateForm(data.profile);
+                    showToastNotification();
+                } catch (err) {
+                    alert('Greška prilikom uploada slike: ' + err.message);
+                }
+            };
+            reader.onerror = () => alert('Ne mogu pročitati sliku.');
+            reader.readAsDataURL(file);
+        });
+    }
 
-                alert('Profil je uspješno obrisan. Sistem će se osvježiti.');
-                
-                // Osvježavanje stranice vraća formu na fabričko prazno ili defaultno stanje
-                window.location.reload();
+    if (removeAvatarBtn) {
+        removeAvatarBtn.addEventListener('click', async () => {
+            try {
+                const data = await apiRequest('/avatar', { method: 'DELETE' });
+                populateForm(data.profile);
+            } catch (err) {
+                alert('Greška: ' + err.message);
             }
         });
     }
 
     /* =========================================
-       4. INTERAKCIJA ZA TOGGLE PREKIDAČE
+       6. PROMJENA LOZINKE
     ========================================= */
-    toggleSwitches.forEach(btn => {
-        btn.addEventListener('click', () => {
-            btn.classList.toggle('active');
+    if (changePasswordBtn) {
+        changePasswordBtn.addEventListener('click', async (e) => {
+            e.preventDefault();
+
+            const current = currentPwInput ? currentPwInput.value : '';
+            const nova = newPwInput ? newPwInput.value : '';
+            const potvrda = confirmPwInput ? confirmPwInput.value : '';
+
+            if (nova !== potvrda) {
+                pwMismatchMsg.classList.remove('hidden');
+                return;
+            }
+            pwMismatchMsg.classList.add('hidden');
+
+            try {
+                await apiRequest('/password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ currentPassword: current, newPassword: nova })
+                });
+                currentPwInput.value = '';
+                newPwInput.value = '';
+                confirmPwInput.value = '';
+                showToastNotification();
+            } catch (err) {
+                alert('Greška: ' + err.message);
+            }
         });
-    });
+    }
 
     /* =========================================
-       5. PRIKAZ I SAKRIVANJE LOZINKE
+       7. PRIKAZ / SAKRIVANJE LOZINKE
     ========================================= */
-    const togglePwBtns = document.querySelectorAll('.toggle-pw-btn');
-    togglePwBtns.forEach(btn => {
+    document.querySelectorAll('.toggle-pw-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const targetId = btn.getAttribute('data-target');
             if (!targetId) return;
-
             const inputEl = document.getElementById(targetId);
-            if (inputEl) {
-                if (inputEl.type === 'password') {
-                    inputEl.type = 'text';
-                    btn.classList.add('text-black');
-                } else {
-                    inputEl.type = 'password';
-                    btn.classList.remove('text-black');
-                }
+            if (!inputEl) return;
+            if (inputEl.type === 'password') {
+                inputEl.type = 'text';
+                btn.classList.add('text-black');
+            } else {
+                inputEl.type = 'password';
+                btn.classList.remove('text-black');
             }
         });
     });
 
     /* =========================================
-       6. LOGIKA BOČNOG MENIJA (SIDEBAR TOGGLE)
+       8. BRISANJE NALOGA (RESET NA FABRIČKO)
     ========================================= */
-    const sidebar = document.getElementById('sidebar');
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    const logoText = document.getElementById('logo-text');
-    const iconClose = document.getElementById('icon-close');
-    const iconOpen = document.getElementById('icon-open');
-    const sidebarTexts = document.querySelectorAll('.sidebar-text');
+    if (deleteAccountBtn) {
+        deleteAccountBtn.addEventListener('click', async (e) => {
+            e.preventDefault();
+            const confirmDelete = confirm('Da li ste sigurni da želite trajno obrisati profil? Svi podaci na serveru biće vraćeni na fabričke.');
+            if (!confirmDelete) return;
 
-    if (sidebarToggle && sidebar) {
-        let sidebarOpen = true;
-
-        sidebarToggle.addEventListener('click', () => {
-            sidebarOpen = !sidebarOpen;
-
-            if (sidebarOpen) {
-                sidebar.classList.remove('w-20');
-                sidebar.classList.add('w-64');
-                if (logoText) logoText.classList.remove('opacity-0', 'w-0');
-                if (logoText) logoText.classList.add('opacity-100', 'w-auto');
-                if (iconClose) iconClose.classList.remove('hidden');
-                if (iconOpen) iconOpen.classList.add('hidden');
-                sidebarTexts.forEach(el => {
-                    el.classList.remove('opacity-0', 'w-0', 'hidden');
-                    el.classList.add('opacity-100', 'w-auto');
-                });
-            } else {
-                sidebar.classList.remove('w-64');
-                sidebar.classList.add('w-20');
-                if (logoText) logoText.classList.remove('opacity-100', 'w-auto');
-                if (logoText) logoText.classList.add('opacity-0', 'w-0');
-                if (iconClose) iconClose.classList.add('hidden');
-                if (iconOpen) iconOpen.classList.remove('hidden');
-                sidebarTexts.forEach(el => {
-                    el.classList.remove('opacity-100', 'w-auto');
-                    el.classList.add('opacity-0', 'w-0', 'hidden');
-                });
+            try {
+                await apiRequest('/', { method: 'DELETE' });
+                alert('Profil je resetovan na fabričke postavke.');
+                window.location.reload();
+            } catch (err) {
+                alert('Greška: ' + err.message);
             }
         });
     }
 
-    // Pokretanje procesa učitavanja podataka odmah pri otvaranju stranice
-    populateForm();
+    /* =========================================
+       9. INICIJALNO UČITAVANJE
+    ========================================= */
+    loadProfile();
 });

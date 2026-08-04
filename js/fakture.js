@@ -3,8 +3,8 @@ document.addEventListener('DOMContentLoaded', () => {
     /* =========================================
        0. KONSTANTE I STANJE
     ========================================= */
-    const INVOICES_KEY = 'prevodilac_os_invoices';
     const PROFILE_KEY = 'prevodilac_os_profile';
+    const INVOICES_API_BASE = (window.PREVODILAC_API_BASE || 'http://localhost:3000') + '/api/invoices';
     const TARGET_FOLDER = 'Fakture i Računi';
     const VAT_RATE = 0.17;
 
@@ -43,16 +43,39 @@ document.addEventListener('DOMContentLoaded', () => {
         return d.toISOString().split('T')[0];
     }
 
-    function loadInvoices() {
+    // Generička pomoćna funkcija za pozive na /api/invoices, isti obrazac
+    // kao apiRequest() u storage.js.
+    async function invoicesApiRequest(path, options = {}) {
+        let res;
         try {
-            return JSON.parse(localStorage.getItem(INVOICES_KEY)) || [];
-        } catch (e) {
-            return [];
+            res = await fetch(INVOICES_API_BASE + path, options);
+        } catch (networkErr) {
+            throw new Error('Server nije dostupan (' + INVOICES_API_BASE + '). Provjeri da li je backend pokrenut.');
         }
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* npr. prazan odgovor */ }
+        if (!res.ok || (data && data.success === false)) {
+            throw new Error((data && data.message) || `HTTP ${res.status}`);
+        }
+        return data;
     }
 
-    function saveInvoices(list) {
-        localStorage.setItem(INVOICES_KEY, JSON.stringify(list));
+    async function loadInvoices() {
+        const data = await invoicesApiRequest('/');
+        return data.invoices || [];
+    }
+
+    async function saveInvoiceToServer(invoice) {
+        const data = await invoicesApiRequest('/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(invoice)
+        });
+        return data.invoice;
+    }
+
+    async function deleteInvoiceFromServer(id) {
+        await invoicesApiRequest('/' + id, { method: 'DELETE' });
     }
 
     function loadProfile() {
@@ -63,12 +86,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    function nextInvoiceNumber() {
-        const year = new Date().getFullYear();
-        const list = loadInvoices();
-        const countThisYear = list.filter(inv => inv.number && inv.number.includes(String(year))).length;
-        const seq = String(countThisYear + 1).padStart(3, '0');
-        return `FAKT-${year}-${seq}`;
+    async function nextInvoiceNumber() {
+        const data = await invoicesApiRequest('/next-number');
+        return data.number;
     }
 
     /* =========================================
@@ -430,7 +450,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /* =========================================
        5. GENERIŠI I SAČUVAJ
     ========================================= */
-    generateBtn.addEventListener('click', () => {
+    generateBtn.addEventListener('click', async () => {
         const clientName = inputClientName.value.trim();
         const validItems = items.filter(it => it.desc.trim() && it.qty > 0 && it.price >= 0);
 
@@ -449,8 +469,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const { subtotal, vat, total } = recalc();
         const profile = loadProfile();
 
+        let invoiceNumber = inputNumber.value.trim();
+        if (!invoiceNumber) {
+            try {
+                invoiceNumber = await nextInvoiceNumber();
+            } catch (err) {
+                alert('Greška: ne mogu dobiti broj fakture sa servera. ' + err.message);
+                return;
+            }
+        }
+
         const invoiceData = {
-            number: inputNumber.value.trim() || nextInvoiceNumber(),
+            number: invoiceNumber,
             date: inputDate.value || todayISO(),
             due: inputDue.value || addDays(todayISO(), 15),
             client: {
@@ -482,34 +512,44 @@ document.addEventListener('DOMContentLoaded', () => {
         // 1) Preuzimanje na računar korisnika
         doc.save(fileName);
 
-        // 2) Automatsko spremanje u virtuelni fajl sistem
         const dataUrl = doc.output('datauristring');
         const approxKB = Math.round((dataUrl.length * 0.75) / 1024);
-        window.PrevodilacStorage.addFileToRootFolder(TARGET_FOLDER, fileName, '.pdf', approxKB + ' KB', dataUrl);
 
-        // 3) Upis u historiju faktura
-        const list = loadInvoices();
-        list.unshift({
-            id: 'inv-' + Date.now(),
-            number: invoiceData.number,
-            client: clientName,
-            date: invoiceData.date,
-            total: total,
-            fileName: fileName,
-            dataUrl: dataUrl
-        });
-        saveInvoices(list);
-        renderHistory();
+        try {
+            // 2) Spremanje PDF-a na backend (virtuelni fajl sistem — files.js)
+            await window.PrevodilacStorage.addFileToRootFolder(TARGET_FOLDER, fileName, '.pdf', approxKB + ' KB', dataUrl);
 
-        // Reset forme
-        resetForm();
+            // 3) Spremanje fakture u historiju na backendu (invoices.js)
+            await saveInvoiceToServer({
+                number: invoiceData.number,
+                client: clientName,
+                date: invoiceData.date,
+                total: total,
+                fileName: fileName,
+                dataUrl: dataUrl
+            });
+
+            await renderHistory();
+            await resetForm();
+        } catch (err) {
+            alert('Faktura je preuzeta lokalno, ali spremanje na server nije uspjelo: ' + err.message);
+        }
     });
 
     /* =========================================
        6. HISTORIJA FAKTURA
     ========================================= */
-    function renderHistory() {
-        const list = loadInvoices();
+    async function renderHistory() {
+        let list;
+        try {
+            list = await loadInvoices();
+        } catch (err) {
+            console.error('Historija faktura nije dostupna:', err.message);
+            historyBody.innerHTML = '';
+            historyEmpty.classList.remove('hidden');
+            return;
+        }
+
         historyBody.innerHTML = '';
 
         if (list.length === 0) {
@@ -541,36 +581,49 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    historyBody.addEventListener('click', (e) => {
+    historyBody.addEventListener('click', async (e) => {
         const downloadBtn = e.target.closest('[data-download]');
         const deleteBtn = e.target.closest('[data-delete]');
 
         if (downloadBtn) {
             const id = downloadBtn.getAttribute('data-download');
-            const inv = loadInvoices().find(i => i.id === id);
-            if (inv && inv.dataUrl) {
-                const a = document.createElement('a');
-                a.href = inv.dataUrl;
-                a.download = inv.fileName;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
+            try {
+                const list = await loadInvoices();
+                const inv = list.find(i => i.id === id);
+                if (inv && inv.dataUrl) {
+                    const a = document.createElement('a');
+                    a.href = inv.dataUrl;
+                    a.download = inv.fileName;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                }
+            } catch (err) {
+                alert('Greška prilikom preuzimanja: ' + err.message);
             }
         }
 
         if (deleteBtn) {
             const id = deleteBtn.getAttribute('data-delete');
-            const list = loadInvoices().filter(i => i.id !== id);
-            saveInvoices(list);
-            renderHistory();
+            try {
+                await deleteInvoiceFromServer(id);
+                await renderHistory();
+            } catch (err) {
+                alert('Greška prilikom brisanja: ' + err.message);
+            }
         }
     });
 
     /* =========================================
        7. RESET / INICIJALIZACIJA FORME
     ========================================= */
-    function resetForm() {
-        inputNumber.value = nextInvoiceNumber();
+    async function resetForm() {
+        try {
+            inputNumber.value = await nextInvoiceNumber();
+        } catch (err) {
+            console.error('Broj fakture nije dobijen sa servera:', err.message);
+            inputNumber.value = '';
+        }
         inputDate.value = todayISO();
         inputDue.value = addDays(todayISO(), 15);
         inputClientName.value = '';

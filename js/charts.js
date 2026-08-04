@@ -11,13 +11,65 @@ document.addEventListener('DOMContentLoaded', () => {
        se UVIJEK računaju iz ovog niza (vidi
        recalculateStats ispod) — ne drže se ručno.
     ========================================= */
+    
     let appState = {
-        transactions: [
-            { id: 1720440000000, client: "Advokat d.o.o. - Ugovor o radu", date: "2026-07-08", price: 150 },
-            { id: 1720353600000, client: "N.N. Logistika - Bilansi", date: "2026-07-06", price: 450 },
-            { id: 1717848000000, client: "Medicinski Nalaz DE", date: "2026-06-25", price: 100 }
-        ]
+        transactions: []
     };
+
+    const API_STATS = 'http://localhost:3000/api/stats';
+
+    // Funkcija koja povlači podatke sa tvog Node.js servera
+    async function loadStatsFromServer() {
+        try {
+            const response = await fetch(API_STATS);
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            appState.transactions = await response.json();
+            renderTable();
+            recalculateStats();
+        } catch (error) {
+            console.error("Greška pri dohvatanju statistike:", error);
+        }
+    }
+
+    // POST: dodaj novu ili uredi postojeću transakciju na serveru
+    async function saveStatsToServer(transaction, editId = null) {
+        try {
+            const response = await fetch(API_STATS, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ transaction, editId })
+            });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const data = await response.json();
+            if (data.success && data.transactions) {
+                appState.transactions = data.transactions;
+                renderTable();
+                recalculateStats();
+            }
+        } catch (error) {
+            console.error("Greška pri čuvanju statistike na serveru:", error);
+        }
+    }
+
+    // DELETE: izbriši transakciju na serveru
+    async function deleteStatsFromServer(id) {
+        try {
+            const response = await fetch(`${API_STATS}/${id}`, {
+                method: 'DELETE'
+            });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const data = await response.json();
+            if (data.success && data.transactions) {
+                appState.transactions = data.transactions;
+                renderTable();
+                recalculateStats();
+            }
+        } catch (error) {
+            console.error("Greška pri brisanju statistike sa servera:", error);
+        }
+    }
+
+    loadStatsFromServer(); // Pozivamo funkciju odmah
 
     let currentEditId = null; // Prati da li trenutno dodajemo novi ili uređujemo stari
 
@@ -157,13 +209,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (deleteBtn) {
             const id = parseInt(deleteBtn.getAttribute('data-id'));
-
-            // Izbaci transakciju iz dnevnika
-            appState.transactions = appState.transactions.filter(t => t.id !== id);
-
-            // Osvježi tabelu i sve statistike/graf
-            renderTable();
-            recalculateStats();
+            // Briše na serveru; lokalno stanje se osvježava iz odgovora
+            deleteStatsFromServer(id);
         }
 
         if (editBtn) {
@@ -218,7 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 200);
     };
 
-    window.saveTranslation = () => {
+    window.saveTranslation = async () => {
         const client = inputClient.value.trim() || "Nepoznati Klijent";
         const price = parseFloat(inputPrice.value);
         const dateVal = inputDate.value;
@@ -230,27 +277,22 @@ document.addEventListener('DOMContentLoaded', () => {
         inputPrice.classList.remove('border-red-500');
 
         if (currentEditId) {
-            // -- LOGIKA ZA UREĐIVANJE (UPDATE) --
-            const oldTransaction = appState.transactions.find(t => t.id === currentEditId);
-            oldTransaction.client = client;
-            oldTransaction.price = price;
-            oldTransaction.date = dateVal;
-
+            // -- LOGIKA ZA UREĐIVANJE (UPDATE) na serveru --
+            await saveStatsToServer(
+                { client, price, date: dateVal },
+                currentEditId
+            );
         } else {
-            // -- LOGIKA ZA NOVI UNOS (CREATE) --
+            // -- LOGIKA ZA NOVI UNOS (CREATE) na serveru --
             const newTransaction = {
                 id: Date.now(), // Unikatan ID
                 client: client,
                 date: dateVal,
                 price: price
             };
-
-            appState.transactions.push(newTransaction);
+            await saveStatsToServer(newTransaction, null);
         }
 
-        // Tabela, statistike i graf se uvijek preračunaju iz appState.transactions
-        renderTable();
-        recalculateStats();
         closeStatsModal();
     };
 
@@ -260,7 +302,4 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Prvo iscrtavanje tabele i statistika pri učitavanju
-    renderTable();
-    recalculateStats();
 });

@@ -1,33 +1,64 @@
 document.addEventListener('DOMContentLoaded', () => {
 
     /* =========================================
-       0. STRUKTURA FAJL SISTEMA (Simulacija Baze)
+       0. POVEZIVANJE SA BACKENDOM
        -----------------------------------------
-       Svaki folder ima "children" niz (podfoldere i
-       fajlove). currentPath je niz foldera od korijena
-       (root) do foldera koji trenutno gledamo — to nam
-       omogućava ulazak/izlazak iz foldera i breadcrumb.
+       Fajl sistem se VIŠE NE čuva u localStorage-u.
+       Cijelo stablo foldera/fajlova, kao i stvarni
+       sadržaj fajlova, sada živi na backend serveru
+       (server.js -> routes/files.js) i čuva se na
+       disku (uploads/meta.json + uploads/files/<id>).
+
+       Ako backend radi na drugoj adresi/portu, promijeni
+       samo ovu konstantu.
     ========================================= */
-    let idCounter = 1;
-    function makeId() { return 'item-' + (idCounter++) + '-' + Date.now(); }
+    const API_BASE = 'http://localhost:3000/api/files';
 
-    // Fajl sistem se sada učitava iz zajedničkog skladišta (storage.js) kako bi
-    // fajlovi dodani sa drugih stranica (npr. generisane fakture) ostali vidljivi i ovdje.
-    let fileSystem = window.PrevodilacStorage.loadFileSystem();
+    let fileSystem = null;          // cijelo stablo, učitano sa servera
+    let currentPathIds = ['root'];  // niz ID-jeva od korijena do trenutnog foldera
 
-    function persist() {
-        window.PrevodilacStorage.saveFileSystem(fileSystem);
+    // Generički helper za pozive ka backendu — baca grešku ako nešto ne uspije
+    async function apiRequest(pathSuffix, options = {}) {
+        let res;
+        try {
+            res = await fetch(`${API_BASE}${pathSuffix}`, options);
+        } catch (e) {
+            throw new Error('Server nije dostupan. Provjeri da li backend radi (node server.js).');
+        }
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* npr. prazan odgovor */ }
+        if (!res.ok || (data && data.success === false)) {
+            const msg = (data && data.message) || `Greška na serveru (${res.status})`;
+            throw new Error(msg);
+        }
+        return data;
     }
 
-    // Pronađi startni folder "2026" da zadržimo isti prikaz kao prije (ako postoji)
-    const startNjemackiPrevodi = fileSystem.children.find(c => c.name === 'Njemački Prevodi') || fileSystem.children[0];
-    const start2026 = (startNjemackiPrevodi && startNjemackiPrevodi.children && startNjemackiPrevodi.children.find(c => c.name === '2026')) || (startNjemackiPrevodi ? startNjemackiPrevodi.children[0] : null);
-    let currentPath = [fileSystem];
-    if (startNjemackiPrevodi) currentPath.push(startNjemackiPrevodi);
-    if (start2026) currentPath.push(start2026);
+    // Pronalazak čvora po ID-u unutar trenutnog stabla (isto stablo koje vraća backend)
+    function findNode(tree, id) {
+        if (!tree) return null;
+        if (tree.id === id) return tree;
+        if (tree.type !== 'folder' || !tree.children) return null;
+        for (const child of tree.children) {
+            const found = findNode(child, id);
+            if (found) return found;
+        }
+        return null;
+    }
 
     function currentFolder() {
-        return currentPath[currentPath.length - 1];
+        return findNode(fileSystem, currentPathIds[currentPathIds.length - 1]) || fileSystem;
+    }
+
+    // Pretvara niz ID-jeva u stvarne čvorove (svaki put iznova, jer se objekti
+    // mijenjaju kad god backend vrati novo stablo nakon izmjene)
+    function currentPathNodes() {
+        return currentPathIds.map(id => findNode(fileSystem, id)).filter(Boolean);
+    }
+
+    async function loadTreeFromServer() {
+        fileSystem = await apiRequest('/', { method: 'GET' });
+        return fileSystem;
     }
 
     /* =========================================
@@ -37,7 +68,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const dropOverlay = document.getElementById('drop-overlay');
     const fileInput = document.getElementById('file-upload-input');
 
-    // Sprečavanje defaultnog ponašanja pretraživača (da ne otvori fajl preko cijelog ekrana)
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
         dropZone.addEventListener(eventName, preventDefaults, false);
     });
@@ -47,7 +77,6 @@ document.addEventListener('DOMContentLoaded', () => {
         e.stopPropagation();
     }
 
-    // Kada fajl "uđe" u zonu, prikaži overlay i tamni okvir
     ['dragenter', 'dragover'].forEach(eventName => {
         dropZone.addEventListener(eventName, () => {
             dropZone.classList.add('drag-active');
@@ -56,7 +85,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }, false);
     });
 
-    // Kada fajl "izađe" iz zone
     ['dragleave', 'drop'].forEach(eventName => {
         dropZone.addEventListener(eventName, () => {
             dropZone.classList.remove('drag-active');
@@ -65,16 +93,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }, false);
     });
 
-    // Hvatanje fajlova na ispuštanje (Drop)
     dropZone.addEventListener('drop', handleDrop, false);
 
     function handleDrop(e) {
         let dt = e.dataTransfer;
-        let files = dt.files;
-        processUpload(files);
+        processUpload(dt.files);
     }
 
-    // Hvatanje fajlova preko klasičnog dugmeta (Input change)
     if (fileInput) {
         fileInput.addEventListener('change', function () {
             processUpload(this.files);
@@ -82,26 +107,22 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function processUpload(files) {
-        if (files.length === 0) return;
+    // Stvarni upload na backend (multipart/form-data -> POST /api/files/upload)
+    async function processUpload(files) {
+        if (!files || files.length === 0) return;
 
-        console.log(`Pokušaj uploada ${files.length} fajlova...`);
+        const formData = new FormData();
+        Array.from(files).forEach(file => formData.append('files', file));
+        formData.append('parentId', currentFolder().id);
 
-        // --- BUDUĆA BACKEND INTEGRACIJA ---
-        // Ovdje ćeš koristiti FormData object da pošalješ fajlove na svoj lokalni server (ili VPS) preko PHP-a.
-        // Primjer:
-        // let formData = new FormData();
-        // Array.from(files).forEach(file => formData.append('files[]', file));
-        // fetch('api/upload.php', { method: 'POST', body: formData })
-        //   .then(response => response.json())
-        //   .then(data => { /* Kreiraj HTML elemente na osnovu odgovora */ });
-
-        // Simulacija na frontendu: dodaj u TRENUTNI folder (currentPath)
-        let lastId = null;
-        Array.from(files).forEach(file => {
-            lastId = addFileToCurrentFolder(file.name, formatBytes(file.size), getExt(file.name), file);
-        });
-        renderAll(lastId);
+        try {
+            const data = await apiRequest('/upload', { method: 'POST', body: formData });
+            fileSystem = data.tree;
+            const lastItem = data.items && data.items[data.items.length - 1];
+            renderAll(lastItem && lastItem.id);
+        } catch (err) {
+            alert('Upload nije uspio: ' + err.message);
+        }
     }
 
     /* =========================================
@@ -116,7 +137,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const fileInputName = document.getElementById('new-file-name');
     const fileInputExt = document.getElementById('new-file-ext');
 
-    // Globalne funkcije pozvane iz HTML onClick atributa
     window.openFolderModal = () => {
         modalFolder.classList.remove('hidden');
         modalFolder.classList.add('flex');
@@ -133,15 +153,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 200);
     };
 
-    window.createFolder = () => {
+    // Kreiranje foldera -> POST /api/files/folder
+    window.createFolder = async () => {
         const name = folderInput.value.trim();
-        if (name) {
-            // BACKEND: fetch('api/create_folder.php', { method: 'POST', body: JSON.stringify({folderName: name}) })
-            const newItem = { id: makeId(), name: name, type: 'folder', children: [] };
-            currentFolder().children.unshift(newItem);
-            persist();
-            renderAll(newItem.id);
+        if (!name) return;
+        try {
+            const data = await apiRequest('/folder', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ parentId: currentFolder().id, name })
+            });
+            fileSystem = data.tree;
+            renderAll(data.item.id);
             closeFolderModal();
+        } catch (err) {
+            alert('Kreiranje foldera nije uspjelo: ' + err.message);
         }
     };
 
@@ -161,42 +187,40 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 200);
     };
 
-    window.createFile = () => {
+    // Kreiranje praznog fajla (placeholder) -> POST /api/files/file
+    window.createFile = async () => {
         const name = fileInputName.value.trim();
         const ext = fileInputExt.value;
-        if (name) {
-            // BACKEND: fetch('api/create_file.php', { method: 'POST', ... })
-            const newId = addFileToCurrentFolder(name + ext, '0 KB', ext);
-            renderAll(newId);
+        if (!name) return;
+        try {
+            const data = await apiRequest('/file', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ parentId: currentFolder().id, name, ext })
+            });
+            fileSystem = data.tree;
+            renderAll(data.item.id);
             closeFileModal();
+        } catch (err) {
+            alert('Kreiranje fajla nije uspjelo: ' + err.message);
         }
     };
 
-    // Dodavanje eventa za zatvaranje modala na "Enter" taster
     folderInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') createFolder(); });
     fileInputName.addEventListener('keypress', (e) => { if (e.key === 'Enter') createFile(); });
 
     /* =========================================
-       3. POMOĆNE FUNKCIJE ZA STATE (dodavanje/brisanje)
-    ========================================= */
-    function addFileToCurrentFolder(name, size, ext, fileObj) {
-        const newItem = { id: makeId(), name: name, type: 'file', ext: ext, size: size, fileObj: fileObj || null };
-        currentFolder().children.push(newItem);
-        persist();
-        return newItem.id;
-    }
-
-    /* =========================================
-       4. BREADCRUMB (ulazak/izlazak iz foldera)
+       3. BREADCRUMB (ulazak/izlazak iz foldera)
     ========================================= */
     const breadcrumbEl = document.getElementById('breadcrumb');
     const breadcrumbUpBtn = document.getElementById('breadcrumb-up');
 
     function renderBreadcrumb() {
         breadcrumbEl.innerHTML = '';
+        const pathNodes = currentPathNodes();
 
-        currentPath.forEach((folder, index) => {
-            const isLast = index === currentPath.length - 1;
+        pathNodes.forEach((folder, index) => {
+            const isLast = index === pathNodes.length - 1;
 
             if (index > 0) {
                 const sep = document.createElement('span');
@@ -217,15 +241,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 a.textContent = folder.name;
                 a.addEventListener('click', (e) => {
                     e.preventDefault();
-                    currentPath = currentPath.slice(0, index + 1);
+                    currentPathIds = currentPathIds.slice(0, index + 1);
                     renderAll();
                 });
                 breadcrumbEl.appendChild(a);
             }
         });
 
-        // Dugme "Nazad" (izlazak jedan nivo) vidljivo samo ako nismo u korijenu
-        if (currentPath.length > 1) {
+        if (currentPathIds.length > 1) {
             breadcrumbUpBtn.classList.remove('hidden');
         } else {
             breadcrumbUpBtn.classList.add('hidden');
@@ -233,14 +256,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     breadcrumbUpBtn.addEventListener('click', () => {
-        if (currentPath.length > 1) {
-            currentPath.pop();
+        if (currentPathIds.length > 1) {
+            currentPathIds.pop();
             renderAll();
         }
     });
 
     /* =========================================
-       5. RENDANJE GRIDA (folderi/fajlovi + opcije)
+       4. RENDANJE GRIDA (folderi/fajlovi + opcije)
     ========================================= */
     const grid = document.getElementById('file-grid');
 
@@ -286,7 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function fileCardHTML(item) {
         let badgeColor = 'bg-gray-500';
-        let extLabel = item.ext.replace('.', '').toUpperCase();
+        let extLabel = (item.ext || '').replace('.', '').toUpperCase();
         if (item.ext === '.pdf') badgeColor = 'bg-red-500';
         else if (item.ext === '.docx' || item.ext === '.doc') badgeColor = 'bg-blue-500';
         else if (item.ext === '.xlsx' || item.ext === '.xls') badgeColor = 'bg-green-500';
@@ -309,14 +332,14 @@ document.addEventListener('DOMContentLoaded', () => {
         grid.innerHTML = '';
 
         const folder = currentFolder();
-        // Folderi prvo, pa fajlovi
+        if (!folder || !folder.children) return;
+
         const folders = folder.children.filter(c => c.type === 'folder');
         const files = folder.children.filter(c => c.type === 'file');
 
         folders.forEach(item => grid.insertAdjacentHTML('beforeend', folderCardHTML(item)));
         files.forEach(item => grid.insertAdjacentHTML('beforeend', fileCardHTML(item)));
 
-        // Kratka pulse animacija za novododati item
         if (highlightId) {
             const el = grid.querySelector(`[data-id="${highlightId}"]`);
             if (el) {
@@ -332,8 +355,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* =========================================
-       6. INTERAKCIJA: ulazak u folder, opcije (⋮),
-          preimenovanje, brisanje
+       5. INTERAKCIJA: ulazak u folder, opcije (⋮),
+          preimenovanje, preuzimanje, brisanje
     ========================================= */
     function startRename(card) {
         const id = card.getAttribute('data-id');
@@ -353,13 +376,22 @@ document.addEventListener('DOMContentLoaded', () => {
         input.select();
 
         let committed = false;
-        const commit = () => {
+        // Preimenovanje -> PUT /api/files/:id/rename
+        const commit = async () => {
             if (committed) return;
             committed = true;
             const newName = input.value.trim();
-            if (newName) {
-                item.name = newName;
-                persist();
+            if (newName && newName !== item.name) {
+                try {
+                    const data = await apiRequest(`/${id}/rename`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: newName })
+                    });
+                    fileSystem = data.tree;
+                } catch (err) {
+                    alert('Preimenovanje nije uspjelo: ' + err.message);
+                }
             }
             renderGrid();
         };
@@ -371,49 +403,31 @@ document.addEventListener('DOMContentLoaded', () => {
         input.addEventListener('blur', commit);
     }
 
+    // Preuzimanje -> GET /api/files/:id/download (server šalje stvarni sadržaj sa diska)
     function downloadItem(card) {
         const id = card.getAttribute('data-id');
         const item = currentFolder().children.find(c => c.id === id);
         if (!item || item.type !== 'file') return;
 
-        if (item.dataUrl) {
-            // Fajl generisan u aplikaciji (npr. PDF fakture) — sadržaj je već spremljen kao base64
-            const a = document.createElement('a');
-            a.href = item.dataUrl;
-            a.download = item.name;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            return;
-        }
-
-        let blobUrl;
-
-        if (item.fileObj) {
-            // Stvarno uploadovan fajl -> preuzmi tačno taj fajl sa mašine na kojoj je uploadovan
-            blobUrl = URL.createObjectURL(item.fileObj);
-        } else {
-            // Demo fajl (kreiran kroz "Novi Fajl" ili seed podaci) nema pravi sadržaj još uvijek,
-            // pa preuzimamo placeholder da dugme ipak funkcioniše dok se ne poveže pravi backend
-            const placeholder = `Ovo je demo fajl "${item.name}" iz PREVODILAC_OS sistema.\n\nKada se poveže sa serverom, ovdje će stajati pravi sadržaj fajla.`;
-            blobUrl = URL.createObjectURL(new Blob([placeholder], { type: 'text/plain' }));
-        }
-
         const a = document.createElement('a');
-        a.href = blobUrl;
+        a.href = `${API_BASE}/${id}/download`;
         a.download = item.name;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
     }
 
-    function deleteItem(card) {
+    // Brisanje -> DELETE /api/files/:id (briše i stvarni fajl sa diska ako postoji)
+    async function deleteItem(card) {
         const id = card.getAttribute('data-id');
-        currentFolder().children = currentFolder().children.filter(c => c.id !== id);
-        persist();
-        renderGrid();
+        if (!confirm('Da li sigurno želiš izbrisati ovu stavku? Ovo je trajno.')) return;
+        try {
+            const data = await apiRequest(`/${id}`, { method: 'DELETE' });
+            fileSystem = data.tree;
+            renderGrid();
+        } catch (err) {
+            alert('Brisanje nije uspjelo: ' + err.message);
+        }
     }
 
     grid.addEventListener('click', (e) => {
@@ -423,7 +437,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const deleteBtn = e.target.closest('.delete-item-btn');
         const card = e.target.closest('.file-card');
 
-        // Klik na "..." dugme -> otvori/zatvori meni sa opcijama
         if (optionsBtn) {
             e.stopPropagation();
             const menu = optionsBtn.nextElementSibling;
@@ -433,7 +446,6 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Klik na "Preuzmi"
         if (downloadBtn) {
             e.stopPropagation();
             closeAllMenus();
@@ -441,7 +453,6 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Klik na "Preimenuj"
         if (renameBtn) {
             e.stopPropagation();
             closeAllMenus();
@@ -449,7 +460,6 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Klik na "Izbriši"
         if (deleteBtn) {
             e.stopPropagation();
             closeAllMenus();
@@ -457,40 +467,45 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Klik na sam folder/fajl -> uđi u folder (fajlovi za sad nemaju akciju na klik)
+        // Klik na sam folder -> uđi u njega
         if (card) {
             const type = card.getAttribute('data-type');
             if (type === 'folder') {
                 const id = card.getAttribute('data-id');
-                const item = currentFolder().children.find(c => c.id === id);
-                if (item) {
-                    currentPath.push(item);
-                    renderAll();
-                }
+                currentPathIds.push(id);
+                renderAll();
             }
         }
     });
 
-    // Zatvori otvoreni meni sa opcijama klikom bilo gdje van njega
     document.addEventListener('click', closeAllMenus);
 
     /* =========================================
-       7. POMOĆNE FUNKCIJE (formatiranje)
+       6. POKRETANJE — učitaj stablo sa backenda
+          i postavi početni prikaz
     ========================================= */
-    function getExt(filename) {
-        let i = filename.lastIndexOf('.');
-        return (i < 0) ? '' : filename.substr(i).toLowerCase();
+    async function init() {
+        try {
+            await loadTreeFromServer();
+        } catch (err) {
+            grid.innerHTML = `
+                <div class="col-span-full text-center py-16 text-sm text-red-500">
+                    Ne mogu se povezati sa backend serverom.<br>
+                    <span class="text-gray-400">${err.message}</span>
+                </div>`;
+            return;
+        }
+
+        // Zadrži isti početni prikaz kao ranije: Njemački Prevodi / 2026 (ako postoje)
+        const njemacki = fileSystem.children.find(c => c.type === 'folder' && c.name === 'Njemački Prevodi');
+        const g2026 = njemacki && (njemacki.children || []).find(c => c.type === 'folder' && c.name === '2026');
+
+        currentPathIds = ['root'];
+        if (njemacki) currentPathIds.push(njemacki.id);
+        if (g2026) currentPathIds.push(g2026.id);
+
+        renderAll();
     }
 
-    function formatBytes(bytes, decimals = 1) {
-        if (!+bytes) return '0 Bytes';
-        const k = 1024;
-        const dm = decimals < 0 ? 0 : decimals;
-        const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
-    }
-
-    // Prvo iscrtavanje pri učitavanju stranice
-    renderAll();
+    init();
 });
